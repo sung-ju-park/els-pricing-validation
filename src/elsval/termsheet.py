@@ -1,0 +1,58 @@
+"""ELS 계약조건(텀시트)."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class StepDownELS:
+    notional: float
+    initial_price: float
+    maturity: float
+    days_per_year: int
+    obs_times: tuple          # 조기상환 평가 시점(년). 마지막 값 = 만기
+    strikes: tuple            # 평가 시점별 상환 조건 (최초기준가 대비 비율)
+    coupon_per_year: float    # 연 수익률. k번째 평가일 상환 시 coupon_per_year × obs_times[k]
+    ki_barrier: float         # 낙인 기준 (최초기준가 대비 비율)
+    ki_monitoring: str = "daily_close"   # daily_close | continuous
+    name: str = ""
+
+    @property
+    def coupons(self):
+        return tuple(self.coupon_per_year * t for t in self.obs_times)
+
+    @property
+    def n_days(self) -> int:
+        return int(round(self.maturity * self.days_per_year))
+
+    @property
+    def obs_days(self):
+        return tuple(int(round(t * self.days_per_year)) for t in self.obs_times)
+
+    def with_(self, **kw) -> "StepDownELS":
+        return replace(self, **kw)
+
+    def payoff_at_redemption(self, k: int) -> float:
+        """k번째 평가일에 조기(또는 만기) 상환될 때 받는 금액."""
+        return self.notional * (1.0 + self.coupons[k])
+
+
+def load_termsheet_raw(path) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def els_from_raw(raw: dict) -> StepDownELS:
+    return StepDownELS(
+        notional=float(raw["notional"]),
+        initial_price=float(raw["initial_price"]),
+        maturity=float(raw["maturity_years"]),
+        days_per_year=int(raw["trading_days_per_year"]),
+        obs_times=tuple(map(float, raw["observation_times"])),
+        strikes=tuple(map(float, raw["autocall_strikes"])),
+        coupon_per_year=float(raw["coupon_per_year"]),
+        ki_barrier=float(raw["knock_in_barrier"]),
+        ki_monitoring=raw.get("knock_in_monitoring", "daily_close"),
+        name=raw.get("name", ""),
+    )

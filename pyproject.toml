@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "elsval"
+version = "0.1.0"
+description = "단일 기초자산 스텝다운 ELS 평가·검증 연구용 프로토타입"
+requires-python = ">=3.10"
+dependencies = ["numpy>=2.0", "scipy>=1.13", "matplotlib>=3.8", "QuantLib>=1.34"]
+
+[project.scripts]
+elsval = "elsval.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

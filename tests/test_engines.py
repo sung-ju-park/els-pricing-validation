@@ -1,0 +1,127 @@
+import json
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from elsval import analytic, audit, fdm, mc, quality  # noqa: E402
+from elsval.market import Market, ZeroCurve, load_market_raw, market_from_raw  # noqa: E402
+from elsval.termsheet import els_from_raw, load_termsheet_raw  # noqa: E402
+
+TS = load_termsheet_raw(ROOT / "data/termsheet.json")
+MK = load_market_raw(ROOT / "data/market_data.json")
+E = els_from_raw(TS)
+M = market_from_raw(MK)
+FAST = dict(nodes_to_barrier=120, steps_per_day=2, rannacher="all")
+
+
+# ------------------------------------------------ 입력 점검
+def test_default_inputs_have_no_error():
+    f = quality.check_termsheet(TS) + quality.check_market(MK, TS["maturity_years"])
+    assert not quality.has_error(f)
+    assert any(x.field == "data_type" for x in f)      # 합성 데이터 경고는 꼭 나와야 함
+
+
+@pytest.mark.parametrize("patch,field", [
+    ({"knock_in_barrier": 0.95}, "knock_in_barrier"),          # 낙인이 상환조건보다 높음
+    ({"observation_times": [0.5, 0.5, 1.5, 2.0, 2.5, 3.0]}, "observation_times"),
+    ({"autocall_strikes": [0.9, 0.9, 0.85]}, "autocall_strikes"),
+])
+def test_termsheet_errors(patch, field):
+    f = quality.check_termsheet({**TS, **patch})
+    assert any(x.level == "ERROR" and x.field == field for x in f)
+
+
+def test_market_errors_and_reviews():
+    bad = json.loads(json.dumps(MK))
+    bad["volatility"] = 22            # % 로 잘못 넣음
+    bad["zero_curve"]["tenors"] = [0.25, 0.5, 0.5, 2.0, 3.0, 5.0]
+    f = quality.check_market(bad, 3.0)
+    assert any(x.level == "ERROR" and x.field == "volatility" for x in f)
+    assert any(x.level == "ERROR" and "tenors" in x.field for x in f)
+    odd = json.loads(json.dumps(MK))
+    odd["zero_curve"]["zero_rates"][3] = 0.0568     # 한 점만 3%p 튐
+    f = quality.check_market(odd, 3.0)
+    assert any(x.level == "REVIEW" and x.field == "zero_curve" for x in f)
+
+
+def test_value_stops_on_error():
+    with pytest.raises(audit.InputError):
+        audit.load_and_check({**TS, "knock_in_barrier": 0.95}, MK)
+
+
+# ------------------------------------------------ 부품 검증
+def test_bs_put_call_parity():
+    r, T = M.curve.flat_equivalent(3.0), 3.0
+    c = analytic.bs_price(100, 95, T, r, M.div, M.vol, "call")
+    p = analytic.bs_price(100, 95, T, r, M.div, M.vol, "put")
+    assert c - p == pytest.approx(100 * math.exp(-M.div * T) - 95 * math.exp(-r * T), abs=1e-12)
+
+
+def test_fdm_european_matches_formula():
+    r = M.curve.flat_equivalent(1.0)
+    ref = analytic.bs_price(100, 100, 1.0, r, M.div, M.vol, "put")
+    assert fdm.price_european(100, 100, 1.0, M, "put").price == pytest.approx(ref, abs=1e-3)
+
+
+def test_fdm_continuous_barrier_matches_formula():
+    r = M.curve.flat_equivalent(1.0)
+    flat = Market(100, ZeroCurve((1.0,), (r,)), M.vol, M.div)
+    ref = analytic.down_in_put(100, 100, 70, 1.0, r, M.div, M.vol)
+    assert fdm.price_down_in_put(100, 100, 70, 1.0, flat).price == pytest.approx(ref, abs=5e-4)
+
+
+def test_quantlib_barrier_formula_agrees():
+    ql = pytest.importorskip("QuantLib")  # noqa: F841
+    from elsval import qlref
+    r = M.curve.flat_equivalent(1.0)
+    qlref.setup(M)
+    q = qlref.down_in_put(M, 100, 70, 1.0, qlref.flat_handle(r)).NPV()
+    assert analytic.down_in_put(100, 100, 70, 1.0, r, M.div, M.vol) == pytest.approx(q, abs=1e-10)
+
+
+# ------------------------------------------------ ELS 극한 사례
+def test_els_no_autocall_no_ki_is_bond():
+    e1 = E.with_(strikes=(50.0,) * 6, ki_barrier=0.02)
+    ans = E.notional * (1 + E.coupons[-1]) * float(M.curve.df(3.0))
+    assert fdm.price_els(e1, M, **FAST).price == pytest.approx(ans, abs=0.05)
+    assert mc.price_els(e1, M, n_paths=20_000).price == pytest.approx(ans, abs=1e-6)
+
+
+def test_els_without_autocall_equals_bond_minus_down_in_put():
+    e2 = E.with_(strikes=(50.0,) * 5 + (1.0,), coupon_per_year=0.0)
+    dip = fdm.price_down_in_put(100, 100, 50, 3.0, M, "daily_close", nodes_to_barrier=120, steps_per_day=2).price
+    ans = E.notional * float(M.curve.df(3.0)) - E.notional / 100 * dip
+    # 거친 격자에서는 두 함수의 만기 지급 처리(셀 평균 여부)가 달라 1원 안팎 차이. 촘촘한 격자에서는 0.03원(리포트 참고)
+    assert fdm.price_els(e2, M, **FAST).price == pytest.approx(ans, abs=1.0)
+
+
+def test_els_mc_and_fdm_agree():
+    f = fdm.price_els(E, M, **FAST).price
+    r = mc.price_els(E, M, n_paths=200_000, seed=4, antithetic=True, control=True)
+    assert abs(f - r.price) <= 3 * r.stderr + 1.0     # FDM 거친 격자 오차 1원 허용
+
+
+def test_els_price_falls_when_vol_rises():
+    lo = fdm.price_els(E, M.bumped(vol=0.18), **FAST).price
+    hi = fdm.price_els(E, M.bumped(vol=0.26), **FAST).price
+    assert hi < lo            # ELS 투자자는 변동성을 판 것과 같음
+
+
+# ------------------------------------------------ 재현성·회귀
+def test_mc_same_seed_same_price():
+    a = mc.price_els(E, M, n_paths=30_000, seed=99, antithetic=True, control=True)
+    b = mc.price_els(E, M, n_paths=30_000, seed=99, antithetic=True, control=True)
+    assert a.price == b.price and a.stderr == b.stderr
+
+
+REGRESSION_FAST_FDM = 10002.408241  # 이 설정으로 처음 확정한 값. 코드를 고친 뒤 바뀌면 이유를 확인해야 함
+
+
+def test_regression_fdm_price():
+    assert fdm.price_els(E, M, nodes_to_barrier=60, steps_per_day=2, rannacher="all").price == pytest.approx(
+        REGRESSION_FAST_FDM, abs=1e-5)

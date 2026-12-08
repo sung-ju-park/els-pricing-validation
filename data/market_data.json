@@ -1,0 +1,14 @@
+{
+  "valuation_date": "2026-12-08",
+  "data_type": "synthetic",
+  "note": "실제 시장 호가가 아니라, 계산과 검증을 위해 직접 정한 가정값입니다.",
+  "spot": 100.0,
+  "zero_curve": {
+    "compounding": "continuous",
+    "interpolation": "linear_on_zero_rate",
+    "tenors": [0.25, 0.5, 1.0, 2.0, 3.0, 5.0],
+    "zero_rates": [0.0280, 0.0276, 0.0270, 0.0268, 0.0272, 0.0280]
+  },
+  "volatility": 0.22,
+  "dividend_yield": 0.018
+}

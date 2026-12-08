@@ -1,0 +1,14 @@
+{
+  "name": "단일 기초자산 스텝다운 ELS (예시 계약)",
+  "underlying": "KOSPI200 (예시)",
+  "notional": 10000,
+  "initial_price": 100.0,
+  "maturity_years": 3.0,
+  "trading_days_per_year": 252,
+  "observation_times": [0.5, 1.0, 1.5, 2.0, 2.5, 3.0],
+  "autocall_strikes": [0.90, 0.90, 0.85, 0.85, 0.80, 0.75],
+  "coupon_per_year": 0.06,
+  "knock_in_barrier": 0.50,
+  "knock_in_monitoring": "daily_close",
+  "note": "실제로 발행된 상품이 아니라, 시장에서 흔한 구조를 본떠 만든 예시 계약입니다."
+}
