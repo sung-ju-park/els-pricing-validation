@@ -4,3 +4,4 @@ __pycache__/
 runs/
 notes_dev.md
 interview/
+*.egg-info/
