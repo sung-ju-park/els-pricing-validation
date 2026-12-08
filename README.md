@@ -163,10 +163,10 @@ $ elsval value
 FDM  10,002.92원
 MC   10,003.02원 ± 1.80 (95%)
 차이 -0.10원 (표준오차의 -0.11배) → PASS
-기록: runs/run_20261208T121257Z-c22c4d.json
+기록: runs/run_20261208T124148Z-02e8c9.json
 
-$ elsval reproduce runs/run_20261208T121257Z-c22c4d.json
-"verdict": "REPRODUCED"   (가격 차이 0.0, 같은 코드·같은 라이브러리 버전)
+$ elsval reproduce runs/run_20261208T124148Z-02e8c9.json
+"verdict": "REPRODUCED"   (결과 숫자 14개 모두 같음, 같은 계산 코드·라이브러리 버전)
 ```
 
 ## 8. 만들면서 고친 것

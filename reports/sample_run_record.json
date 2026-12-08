@@ -1,8 +1,9 @@
 {
-  "run_id": "20261208T121257Z-c22c4d",
-  "run_at": "2026-12-08T12:12:57+00:00",
+  "run_id": "20261208T124148Z-02e8c9",
+  "run_at": "2026-12-08T12:41:48+00:00",
   "model_version": "0.1.0",
-  "code_commit": "d2de3e3",
+  "code_commit": "8ee0e65",
+  "source_sha256": "de1baad5a86cb33b0677889a193024d2f55dff879ad2197151f37cdcf47df461",
   "code_dirty": false,
   "versions": {
     "python": "3.13.18",
@@ -95,10 +96,10 @@
   ],
   "results": {
     "fdm_price": 10002.922254006906,
-    "fdm_seconds": 2.06,
+    "fdm_seconds": 2.08,
     "mc_price": 10003.024504024512,
     "mc_stderr": 0.9159380394404815,
-    "mc_seconds": 8.56,
+    "mc_seconds": 8.34,
     "fdm_minus_mc": -0.10225001760591113,
     "z_score": -0.11163420799552395,
     "cross_check": "PASS",
