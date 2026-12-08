@@ -74,7 +74,14 @@ def main(argv=None):
         print("기록:", audit.save(rec, ROOT / "runs"))
         return 0
 
-    out = audit.reproduce(Path(a.record), ROOT)
+    try:
+        out = audit.reproduce(Path(a.record), ROOT)
+    except audit.RecordError as e:
+        print(f"[ERROR  ] record: {e}")
+        return 1
+    except audit.InputError as e:
+        print(f"[ERROR  ] record: 기록의 입력이 현재 입력 점검을 통과하지 못합니다 — {e}")
+        return 1
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0 if out["reproduced"] else 1
 

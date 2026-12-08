@@ -174,7 +174,7 @@ def price_els(els: StepDownELS, market: Market, nodes_to_barrier: int = 120,
     checks.integer("stop_day", stop_day, lo=0, hi=els.n_days - 1)
     checks.number("격자 아래 끝 비율", s_min_ratio, positive=True)
     checks.number("격자 위 끝 비율", s_max_ratio, positive=True)
-    checks.choice("cell_avg", cell_avg, (True, False))
+    checks.boolean("cell_avg", cell_avg)
     checks.market(market)
     S0, P0 = market.spot, els.initial_price
     B = els.ki_barrier * P0
@@ -248,6 +248,8 @@ def price_european(S0, K, T, market: Market, kind="put", nodes_per_ln2=200, step
     checks.number("행사가", K, positive=True)
     checks.horizon_days(T, dpy)
     checks.choice("옵션 종류", kind, ("call", "put"))
+    checks.boolean("rannacher", rannacher)
+    checks.boolean("cell_avg", cell_avg)
     checks.integer("격자 밀도", nodes_per_ln2, lo=2, hi=20_000)
     checks.integer("하루 시간 단계 수", steps_per_day, lo=1, hi=1_000)
     checks.number("θ", theta, lo=0.0, hi=1.0)
@@ -293,6 +295,7 @@ def price_down_in_put(S0, K, H, T, market: Market, monitoring="continuous", node
     checks.integer("낙인선~현재가 격자점 수", nodes_to_barrier, lo=2, hi=20_000)
     checks.integer("하루 시간 단계 수", steps_per_day, lo=1, hi=1_000)
     checks.number("θ", theta, lo=0.0, hi=1.0)
+    checks.boolean("rannacher", rannacher)
     checks.market(market)
     if not (0.02 * K < H < S0 < 5 * K):
         raise ValueError("하방 낙인 풋은 행사가의 2% < 배리어 < 현재가 < 행사가의 500% 이어야 합니다.")

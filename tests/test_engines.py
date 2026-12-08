@@ -3,6 +3,7 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -282,3 +283,55 @@ def test_value_handles_zero_mc_stderr():
             rec = audit.value(TS, MK, small, ROOT)
         assert rec["results"]["cross_check"] == expect
         assert (rec["results"]["z_score"] == 0.0) if expect == "PASS" else (rec["results"]["z_score"] is None)
+
+
+# ------------------------------------------------ 5차 리뷰: 커브 구조, U/1−U 짝, Boolean, reproduce 예외
+@pytest.mark.parametrize("curve", [
+    ZeroCurve((0.5, 1.0, 2.0), (0.02, 0.025)),          # 개수 다름
+    ZeroCurve((1.0, 0.5, 2.0), (0.02, 0.025, 0.03)),    # 순서 뒤죽박죽
+    ZeroCurve((), ()),                                   # 비어 있음
+    ZeroCurve((0.5, 0.5, 2.0), (0.02, 0.025, 0.03)),    # 중복 만기
+])
+def test_engines_reject_broken_curve_objects(curve):
+    bad = Market(100.0, curve, 0.22, 0.018)
+    with pytest.raises(ValueError):
+        fdm.price_els(E, bad, nodes_to_barrier=60)
+    with pytest.raises(ValueError):
+        mc.price_els(E, bad, n_paths=1000)
+
+
+def test_continuous_antithetic_uniforms_are_paired():
+    rng = np.random.default_rng(0)
+    u = mc._uniforms(rng, 10, True)
+    assert np.allclose(u[:5] + u[5:], 1.0)
+
+
+@pytest.mark.parametrize("call", [
+    lambda: fdm.price_european(100, 100, 1.0, M, rannacher="false"),
+    lambda: fdm.price_european(100, 100, 1.0, M, cell_avg=1),
+    lambda: fdm.price_down_in_put(100, 100, 70, 1.0, M, rannacher="false"),
+    lambda: mc.price_els(E, M, n_paths=1000, antithetic="yes"),
+    lambda: mc.price_european(100, 100, 1.0, M, antithetic=1),
+])
+def test_boolean_settings_must_be_bool(call):
+    with pytest.raises(ValueError):
+        call()
+
+
+def test_cli_reproduce_bad_records(tmp_path):
+    from elsval import cli
+    good = audit.value(TS, MK, {"fdm": {"nodes_to_barrier": 60, "steps_per_day": 1, "theta": 0.5, "rannacher": "all",
+                                       "cell_avg": True},
+                                "mc": {"n_paths": 2_000, "seed": 1, "antithetic": False, "control": False}}, ROOT)
+    cases = {"missing": None, "broken.json": "{not json", "list.json": "[1, 2]"}
+    no_results = {k: v for k, v in good.items() if k != "results"}
+    bad_hash = json.loads(json.dumps(good)); bad_hash["inputs"]["market"]["volatility"] = 0.30
+    for name, content in cases.items():
+        p = tmp_path / name
+        if content is not None:
+            p.write_text(content, encoding="utf-8")
+        assert cli.main(["reproduce", str(p)]) == 1
+    for name, rec in {"no_results.json": no_results, "bad_hash.json": bad_hash}.items():
+        p = tmp_path / name
+        p.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        assert cli.main(["reproduce", str(p)]) == 1

@@ -139,9 +139,40 @@ def save(rec: dict, out_dir: Path) -> Path:
     return p
 
 
+class RecordError(Exception):
+    """재현할 기록 파일을 읽을 수 없거나 내용이 손상된 경우."""
+
+
+REQUIRED_RECORD_KEYS = ("inputs", "settings", "results", "model_version")
+
+
+def load_record(path: Path) -> dict:
+    try:
+        old = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise RecordError(f"기록 파일이 없습니다: {path}")
+    except json.JSONDecodeError as e:
+        raise RecordError(f"기록 파일이 JSON 형식이 아닙니다: {path} ({e.msg}, {e.lineno}행)")
+    if not isinstance(old, dict):
+        raise RecordError("기록 파일의 최상위가 JSON 객체가 아닙니다.")
+    missing = [k for k in REQUIRED_RECORD_KEYS if k not in old]
+    if missing:
+        raise RecordError(f"기록에 필요한 항목이 없습니다: {missing}")
+    inp = old["inputs"]
+    if not isinstance(inp, dict) or not all(k in inp for k in ("termsheet", "market", "termsheet_sha256", "market_sha256")):
+        raise RecordError("기록의 inputs에 계약·시장 데이터 또는 그 해시가 없습니다.")
+    if not isinstance(old["results"], dict) or not old["results"]:
+        raise RecordError("기록의 results가 비어 있거나 객체가 아닙니다.")
+    if sha256_of(inp["termsheet"]) != inp["termsheet_sha256"] or sha256_of(inp["market"]) != inp["market_sha256"]:
+        raise RecordError("기록에 저장된 입력과 그 해시가 맞지 않습니다. 기록이 수정·손상됐을 수 있어 재현을 진행하지 않습니다.")
+    if "settings_sha256" in old and sha256_of(old["settings"]) != old["settings_sha256"]:
+        raise RecordError("기록에 저장된 계산 설정과 그 해시가 맞지 않습니다.")
+    return old
+
+
 def reproduce(path: Path, root: Path | None = None) -> dict:
     """저장된 기록의 입력·설정으로 다시 평가해 숫자가 같은지 확인합니다."""
-    old = json.loads(Path(path).read_text(encoding="utf-8"))
+    old = load_record(path)
     new = value(old["inputs"]["termsheet"], old["inputs"]["market"], old["settings"], root)
     def flat(d, prefix=""):
         out = {}

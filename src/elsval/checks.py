@@ -33,6 +33,13 @@ def integer(name, v, *, lo=None, hi=None):
     return int(v)
 
 
+def boolean(name, v):
+    """True/False만 허용 ('false' 같은 문자열이나 0·1은 거부 — 문자열은 참으로 취급되는 실수를 막음)."""
+    if not isinstance(v, bool):
+        raise ValueError(f"{name}은(는) True 또는 False여야 합니다: {v!r}")
+    return v
+
+
 def choice(name, v, options):
     if v not in options:
         raise ValueError(f"{name}은(는) {options} 중 하나여야 합니다: {v!r}")
@@ -49,10 +56,20 @@ def horizon_days(T, dpy):
     return int(round(n))
 
 
+def curve(c):
+    """금리커브 구조: 만기·금리 개수가 같고 비어 있지 않으며, 만기는 양수이고 엄격하게 오름차순."""
+    ten, rat = tuple(c.tenors), tuple(c.rates)
+    if not ten or len(ten) != len(rat):
+        raise ValueError(f"금리커브 만기({len(ten)}개)와 금리({len(rat)}개)의 개수가 다르거나 비어 있습니다.")
+    for t, r in zip(ten, rat):
+        number("금리커브 만기", t, positive=True)
+        number("금리", r, lo=-1.0, hi=1.0)
+    if any(b <= a for a, b in zip(ten, ten[1:])):
+        raise ValueError(f"금리커브 만기가 엄격하게 오름차순이 아닙니다: {ten}")
+
+
 def market(m):
     number("기초자산 가격", m.spot, positive=True)
     number("변동성", m.vol, positive=True, hi=5.0)
     number("배당수익률", m.div, lo=-1.0, hi=1.0)
-    for t, r in zip(m.curve.tenors, m.curve.rates):
-        number("금리커브 만기", t, positive=True)
-        number("금리", r, lo=-1.0, hi=1.0)
+    curve(m.curve)

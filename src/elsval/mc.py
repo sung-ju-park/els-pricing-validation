@@ -48,6 +48,14 @@ def _normals(rng, n, antithetic):
     return np.concatenate([z, -z])
 
 
+def _uniforms(rng, n, antithetic):
+    """브라운 브리지 판정용 균등난수. 반대난수법이면 +Z 경로에 U, −Z 경로에 1−U를 써서 짝 구조를 맞춤."""
+    if not antithetic:
+        return rng.random(n)
+    u = rng.random(n // 2)
+    return np.concatenate([u, 1.0 - u])
+
+
 def _pair(a):
     """한 묶음 안에서 만든 +Z 경로(앞 절반)와 −Z 경로(뒤 절반)를 짝지어 평균."""
     h = len(a) // 2
@@ -92,6 +100,8 @@ def price_els(els: StepDownELS, market: Market, n_paths: int = 100_000, seed: in
     t0 = time.perf_counter()
     monitoring = monitoring or els.ki_monitoring
     els.check_engine_inputs(monitoring)
+    checks.boolean("antithetic", antithetic)
+    checks.boolean("control", control)
     checks.integer("경로 수", n_paths, lo=2)
     checks.integer("묶음 크기", chunk, lo=2)
     checks.integer("시드", seed, lo=0)
@@ -126,7 +136,7 @@ def price_els(els: StepDownELS, market: Market, n_paths: int = 100_000, seed: in
                 both_above = (a > 0) & (b > 0)
                 p = np.zeros(n)
                 p[both_above] = np.exp(-2.0 * a[both_above] * b[both_above] / (market.vol**2 * dt))
-                hit |= both_above & (rng.random(n) < p)
+                hit |= both_above & (_uniforms(rng, n, antithetic) < p)
             ki |= hit
             k = obs_idx.get(d)
             if k is None:
@@ -185,6 +195,7 @@ def price_european(S0, K, T, market: Market, kind="put", n_paths=200_000, seed=1
     checks.number("S0", S0, positive=True)
     checks.number("행사가", K, positive=True)
     checks.choice("옵션 종류", kind, ("call", "put"))
+    checks.boolean("antithetic", antithetic)
     checks.integer("경로 수", n_paths, lo=2)
     checks.integer("시드", seed, lo=0)
     checks.market(market)
@@ -210,6 +221,7 @@ def price_down_in_put(S0, K, H, T, market: Market, monitoring="daily_close", n_p
     checks.number("S0", S0, positive=True)
     checks.number("행사가", K, positive=True)
     checks.number("배리어", H, positive=True)
+    checks.boolean("antithetic", antithetic)
     checks.integer("경로 수", n_paths, lo=2)
     checks.integer("시드", seed, lo=0)
     checks.market(market)
@@ -231,7 +243,7 @@ def price_down_in_put(S0, K, H, T, market: Market, monitoring="daily_close", n_p
             ok = (a > 0) & (b > 0)
             p = np.zeros(n_paths)
             p[ok] = np.exp(-2.0 * a[ok] * b[ok] / (market.vol**2 * dt))
-            hit |= ok & (rng.random(n_paths) < p)
+            hit |= ok & (_uniforms(rng, n_paths, antithetic) < p)
         ki |= hit
     pay = np.where(ki, np.maximum(K - np.exp(logS), 0.0), 0.0)
     price, se, _ = _summarize(dfs[-1] * pay, antithetic)
