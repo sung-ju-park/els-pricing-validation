@@ -193,7 +193,7 @@ $ elsval reproduce runs/run_20261208T115723Z-b2a3df.json
 
 ```bash
 pip install -e .                        # 필요한 라이브러리: numpy, scipy, matplotlib, QuantLib
-pytest -q                               # 자동 테스트 16개 (약 5초)
+pytest -q                               # 자동 테스트 18개 (약 7초)
 elsval check                            # 입력 점검
 elsval value                            # 가격 계산 + 기록 저장 (약 10초)
 python scripts/run_validation.py        # 1단계: QuantLib과 비교 (약 30초)
