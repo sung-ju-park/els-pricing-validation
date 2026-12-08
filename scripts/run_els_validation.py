@@ -58,7 +58,7 @@ def lim(name, why, mine, ref, tol, se=None):
 e1 = e.with_(strikes=(50.0,) * 6, ki_barrier=0.02)
 ans1 = N * (1 + e.coupons[-1]) * float(m.curve.df(T))
 lim("L1 FDM: 조기상환 불가·낙인 불가", "만기에 반드시 원금+18%를 받으므로 = 원금×1.18×DF(3년)",
-    fdm.price_els(e1, m, nodes_to_barrier=240, steps_per_day=4, s_min=0.5).price, ans1, 0.05)
+    fdm.price_els(e1, m, nodes_to_barrier=240, steps_per_day=4).price, ans1, 0.05)
 r1 = mc.price_els(e1, m, n_paths=200_000, seed=3)
 lim("L1 MC: 조기상환 불가·낙인 불가", "같은 답 (모든 경로가 같은 금액이라 표준오차 0)", r1.price, ans1, 1e-6)
 

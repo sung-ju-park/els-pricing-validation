@@ -144,3 +144,51 @@ def test_audit_save_never_overwrites(tmp_path):
     assert p.exists()
     with pytest.raises(FileExistsError):
         audit.save(rec, tmp_path)
+
+
+# ------------------------------------------------ 엔진 직접 호출 시 잘못된 입력 차단
+@pytest.mark.parametrize("engine", ["fdm", "mc"])
+def test_engines_reject_unknown_monitoring(engine):
+    with pytest.raises(ValueError):
+        if engine == "fdm":
+            fdm.price_els(E, M, monitoring="daily")          # 오타: daily_close가 아님
+        else:
+            mc.price_els(E, M, n_paths=1000, monitoring="daily")
+
+
+def test_engines_reject_off_grid_observation_dates():
+    off = E.with_(obs_times=(0.5, 1.0, 1.5, 2.0, 2.5, 3.001))
+    with pytest.raises(ValueError):
+        fdm.price_els(off, M, nodes_to_barrier=60)
+    with pytest.raises(ValueError):
+        mc.price_els(off, M, n_paths=1000)
+    f = quality.check_termsheet({**TS, "observation_times": [0.5, 1.0, 1.5, 2.0, 2.5, 3.001], "maturity_years": 3.001})
+    assert any(x.level == "ERROR" and x.field == "observation_times" for x in f)
+
+
+def test_odd_paths_with_antithetic():
+    r = mc.price_european(100, 100, 1.0, M, "put", n_paths=10_001, antithetic=True)
+    assert r.n_paths == 10_002
+    r = mc.price_down_in_put(100, 100, 70, 1.0, M, n_paths=10_001, antithetic=True)
+    assert r.n_paths == 10_002
+
+
+@pytest.mark.parametrize("field,value", [
+    ("volatility", float("nan")), ("spot", float("inf")), ("dividend_yield", "1.8%"),
+])
+def test_market_fuzz_rejects_non_numbers(field, value):
+    bad = {**MK, field: value}
+    assert quality.has_error(quality.check_market(bad, 3.0))
+
+
+@pytest.mark.parametrize("patch", [
+    {"maturity_years": -3.0}, {"coupon_per_year": float("nan")}, {"trading_days_per_year": 0},
+    {"autocall_strikes": [0.9, None, 0.85, 0.85, 0.8, 0.75]}, {"observation_times": []},
+])
+def test_termsheet_fuzz_rejects_bad_values(patch):
+    assert quality.has_error(quality.check_termsheet({**TS, **patch}))
+
+
+def test_fdm_rejects_grid_not_covering_barrier():
+    with pytest.raises(ValueError):
+        fdm.price_els(E, M, s_min_ratio=0.6)              # 아래 끝이 낙인선(0.5)보다 위

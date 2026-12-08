@@ -6,6 +6,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 
+MONITORING = ("daily_close", "continuous")
+
+
 @dataclass(frozen=True)
 class StepDownELS:
     notional: float
@@ -33,6 +36,17 @@ class StepDownELS:
 
     def with_(self, **kw) -> "StepDownELS":
         return replace(self, **kw)
+
+    def check_engine_inputs(self, monitoring: str) -> None:
+        """엔진에 바로 넣을 때도 계산이 틀어지지 않게 막는 최소 점검 (입력 점검 모듈을 거치지 않은 경우 대비)."""
+        if monitoring not in MONITORING:
+            raise ValueError(f"낙인 관측 방식은 {MONITORING} 중 하나여야 합니다: {monitoring!r}")
+        for t in self.obs_times:
+            if abs(t * self.days_per_year - round(t * self.days_per_year)) > 1e-9:
+                raise ValueError(f"평가일 {t}년이 거래일 격자({self.days_per_year}일/년)에 맞지 않습니다. "
+                                 "가격은 반올림한 날로, 수익은 원래 날로 계산돼 어긋나므로 받지 않습니다.")
+        if not (0 < self.ki_barrier < min(self.strikes)):
+            raise ValueError("낙인 기준은 0보다 크고 상환조건보다 낮아야 합니다(엔진 격자 조건).")
 
     def payoff_at_redemption(self, k: int) -> float:
         """k번째 평가일에 조기(또는 만기) 상환될 때 받는 금액."""

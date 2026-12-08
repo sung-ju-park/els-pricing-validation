@@ -90,6 +90,9 @@ def price_els(els: StepDownELS, market: Market, n_paths: int = 100_000, seed: in
     """
     t0 = time.perf_counter()
     monitoring = monitoring or els.ki_monitoring
+    els.check_engine_inputs(monitoring)
+    if n_paths < 2 or chunk < 2:
+        raise ValueError("경로 수와 묶음 크기는 2 이상이어야 합니다.")
     n_days, dpy = els.n_days, els.days_per_year
     dt, t, dfs, drift, sd = _day_params(market, n_days, dpy)
     S0 = market.spot
@@ -177,6 +180,8 @@ def price_european(S0, K, T, market: Market, kind="put", n_paths=200_000, seed=1
                    antithetic=False) -> MCResult:
     """유럽형 옵션. 만기 한 번에 뽑아도 되지만, ELS와 같은 경로 생성기를 검증하려고 하루씩 진행합니다."""
     t0 = time.perf_counter()
+    if antithetic and n_paths % 2:
+        n_paths += 1                      # +Z/−Z 짝을 맞추려고 짝수로 올림
     n_days = int(round(T * dpy))
     _, _, dfs, drift, sd = _day_params(market, n_days, dpy)
     rng = np.random.default_rng(seed)
@@ -192,7 +197,11 @@ def price_european(S0, K, T, market: Market, kind="put", n_paths=200_000, seed=1
 def price_down_in_put(S0, K, H, T, market: Market, monitoring="daily_close", n_paths=200_000,
                       seed=1, dpy=252, antithetic=False) -> MCResult:
     """하방 낙인 풋: 기간 중 H 이하로 내려간 적이 있으면 만기에 풋을 받음."""
+    if monitoring not in ("daily_close", "continuous"):
+        raise ValueError(f"낙인 관측 방식은 daily_close/continuous 중 하나여야 합니다: {monitoring!r}")
     t0 = time.perf_counter()
+    if antithetic and n_paths % 2:
+        n_paths += 1
     n_days = int(round(T * dpy))
     dt, _, dfs, drift, sd = _day_params(market, n_days, dpy)
     rng = np.random.default_rng(seed)

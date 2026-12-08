@@ -149,7 +149,7 @@ def _run(grid, market, n_days, dpy, steps_per_day, theta, rannacher, terminal, b
 def price_els(els: StepDownELS, market: Market, nodes_to_barrier: int = 120,
               steps_per_day: int = 2, theta: float = 0.5, rannacher: str = "obs",
               cell_avg: bool = True, monitoring: str | None = None,
-              s_min: float = 0.5, s_max_ratio: float = 4.0, stop_day: int = 0,
+              s_min_ratio: float = 0.005, s_max_ratio: float = 4.0, stop_day: int = 0,
               barrier_node: str = "average") -> FDMResult:
     """스텝다운 ELS. rannacher: 'none' | 'obs'(만기·평가일 직후) | 'all'(매일 낙인 확인 직후까지).
     stop_day > 0 이면 그 날짜 시점의 값(남은 일정 그대로)을 돌려줍니다.
@@ -157,13 +157,25 @@ def price_els(els: StepDownELS, market: Market, nodes_to_barrier: int = 120,
     barrier_node (매일 관측일 때 낙인선과 딱 겹치는 격자점 처리):
       'average'   : 그 격자점이 대표하는 칸의 절반은 낙인선 아래, 절반은 위이므로 두 상태 값을 반씩 섞음(칸 평균)
       'knock_in'  : 계약 문구(기준 '이하'면 낙인)대로 그 격자점을 낙인으로 처리
-    격자를 촘촘히 하면 두 방식은 같은 값으로 모입니다(reports 참고)."""
+    격자를 촘촘히 하면 두 방식은 같은 값으로 모입니다(reports 참고).
+
+    s_min_ratio, s_max_ratio: 주가 격자의 아래·위 끝 (둘 다 최초기준가 대비 비율)."""
     t0 = time.perf_counter()
     monitoring = monitoring or els.ki_monitoring
+    els.check_engine_inputs(monitoring)
+    if rannacher not in ("none", "obs", "all"):
+        raise ValueError(f"rannacher는 none/obs/all 중 하나여야 합니다: {rannacher!r}")
+    if barrier_node not in ("average", "knock_in"):
+        raise ValueError(f"barrier_node는 average/knock_in 중 하나여야 합니다: {barrier_node!r}")
+    if nodes_to_barrier < 2 or steps_per_day < 1 or not (0 <= theta <= 1):
+        raise ValueError("격자 설정이 올바르지 않습니다(격자점 ≥ 2, 하루 단계 ≥ 1, 0 ≤ θ ≤ 1).")
     S0, P0 = market.spot, els.initial_price
     B = els.ki_barrier * P0
+    if not (s_min_ratio * P0 < B and S0 > B and s_max_ratio * P0 > max(S0, P0)):
+        raise ValueError("격자 범위가 낙인선·현재가를 포함하지 않습니다(아래 끝 < 낙인선 < 현재가 < 위 끝). "
+                         "현재가가 이미 낙인선 이하라면 몬테카를로로 평가하세요.")
     dx = math.log(S0 / B) / nodes_to_barrier
-    grid = make_grid(S0, dx, s_min, s_max_ratio * P0, barrier=B)
+    grid = make_grid(S0, dx, s_min_ratio * P0, s_max_ratio * P0, barrier=B)
     S, N, jB = grid.S, els.notional, grid.jB
     dpy, n_days, T = els.days_per_year, els.n_days, els.maturity
     obs_day_k = {d: k for k, d in enumerate(els.obs_days)}
@@ -256,6 +268,8 @@ def price_european(S0, K, T, market: Market, kind="put", nodes_per_ln2=200, step
 
 def price_down_in_put(S0, K, H, T, market: Market, monitoring="continuous", nodes_to_barrier=150,
                       steps_per_day=2, theta=0.5, rannacher=True, dpy=252) -> FDMResult:
+    if monitoring not in ("daily_close", "continuous"):
+        raise ValueError(f"낙인 관측 방식은 daily_close/continuous 중 하나여야 합니다: {monitoring!r}")
     t0 = time.perf_counter()
     dx = math.log(S0 / H) / nodes_to_barrier
     grid = make_grid(S0, dx, 0.02 * K, 5 * K, barrier=H)

@@ -97,6 +97,7 @@ def value(ts_raw: dict, mk_raw: dict, settings: dict | None = None, root: Path |
         "inputs": {"termsheet": ts_raw, "market": mk_raw,
                    "termsheet_sha256": sha256_of(ts_raw), "market_sha256": sha256_of(mk_raw)},
         "settings": settings,
+        "settings_sha256": sha256_of(settings),
         "input_findings": quality.as_dicts(findings),
         "results": {
             "fdm_price": f.price, "fdm_seconds": round(f.seconds, 2),
@@ -126,7 +127,8 @@ def reproduce(path: Path, root: Path | None = None) -> dict:
     keys = ["fdm_price", "mc_price", "mc_stderr"]
     diffs = {k: new["results"][k] - old["results"][k] for k in keys}
     same_inputs = (sha256_of(old["inputs"]["termsheet"]) == old["inputs"]["termsheet_sha256"]
-                   and sha256_of(old["inputs"]["market"]) == old["inputs"]["market_sha256"])
+                   and sha256_of(old["inputs"]["market"]) == old["inputs"]["market_sha256"]
+                   and sha256_of(old["settings"]) == old.get("settings_sha256", sha256_of(old["settings"])))
     numbers_match = all(abs(v) < 1e-9 for v in diffs.values())
     same_code = (old["code_commit"] == new["code_commit"] and old["model_version"] == new["model_version"]
                  and not old.get("code_dirty") and not new.get("code_dirty"))

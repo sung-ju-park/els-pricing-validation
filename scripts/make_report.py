@@ -8,6 +8,7 @@ v = json.loads((R / "validation.json").read_text(encoding="utf-8"))
 ev = json.loads((R / "els_validation.json").read_text(encoding="utf-8"))
 nu = json.loads((R / "numerics.json").read_text(encoding="utf-8"))
 bn = json.loads((R / "barrier_node.json").read_text(encoding="utf-8"))
+rb = json.loads((R / "robustness.json").read_text(encoding="utf-8"))
 ts = json.loads((ROOT / "data/termsheet.json").read_text(encoding="utf-8"))
 mk = json.loads((ROOT / "data/market_data.json").read_text(encoding="utf-8"))
 N = ts["notional"]
@@ -89,6 +90,19 @@ w("| 격자점 = 낙인 | " + " | ".join(won(x, 3) for x in bn["knock_in"]) + " 
 ki = bn["knock_in"]
 w("")
 w(f"두 방식 모두 같은 값으로 모입니다. '격자점 = 낙인'은 1차 수렴(격자를 2배로 할 때마다 차이가 대략 절반)이라 느리고, 마지막 두 값으로 외삽하면 {won(2*ki[-1]-ki[-2], 3)}원으로 칸 평균의 {won(bn['average'][-1], 3)}원과 같습니다. MC 기준값 {won(bn['mc_reference'][0])} ± {1.96*bn['mc_reference'][1]:.2f}(95%).")
+w("")
+w("### 격자 범위를 바꿔도 같은가 (FDM)")
+w("")
+w("주가 격자의 아래 끝과 위 끝(최초기준가 대비 비율)을 바꿔 가격·델타·감마를 다시 계산했습니다. 경계에 넣는 값이 그 위치의 정확한 값에 가까워(아주 낮으면 '이미 낙인, 만기에 S/기준가', 아주 높으면 '다음 평가일 상환 확정') 범위를 바꿔도 결과가 사실상 같습니다.")
+w("")
+w("| 아래 끝 | 위 끝 | 격자점 수 | 가격 | 델타 | 감마 |\n|---:|---:|---:|---:|---:|---:|")
+for r in rb["domain"]:
+    w(f"| {r['s_min_ratio']*100:g}% | {r['s_max_ratio']*100:g}% | {r['nodes']:,} | {won(r['price'], 6)} | {r['delta']:.6f} | {r['gamma']:.6f} |")
+w("")
+sd = rb["seeds"]
+w("### 몬테카를로 오차 범위가 정직한가 (독립 시드)")
+w("")
+w(f"서로 다른 시드로 {sd['n_runs']}번(각 {sd['paths_each']:,}경로, 대조변량+통제변량) 계산했습니다. 95% 구간이 FDM 기준값({won(sd['fdm_ref'])})을 포함한 비율은 **{sd['coverage']*100:.0f}%**, (MC−FDM)/표준오차의 평균 {sd['z_mean']:+.2f}·표준편차 {sd['z_sd']:.2f}(이론값 0·1)입니다. 한 번 계산에서 낸 표준오차 평균({sd['stderr_mean']:.2f}원)과 시드 사이 실제 가격 흔들림({sd['price_sd_across_seeds']:.2f}원)도 비슷해, 보고한 오차 범위가 과장되거나 축소되지 않았습니다.")
 w("")
 w("## 6. 3단계 — 수치 기법 적용 전후")
 w("")

@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 from datetime import date
 
@@ -22,6 +23,13 @@ def _f(out, level, field, msg):
     out.append(Finding(level, field, msg))
 
 
+def _bad_number(x) -> bool:
+    """숫자가 아니거나 NaN·무한대이면 True."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return True
+    return not math.isfinite(x)
+
+
 def check_termsheet(ts: dict) -> list[Finding]:
     out: list[Finding] = []
     need = ["notional", "initial_price", "maturity_years", "trading_days_per_year",
@@ -31,6 +39,21 @@ def check_termsheet(ts: dict) -> list[Finding]:
             _f(out, "ERROR", k, "필수 항목이 없습니다.")
     if any(f.level == "ERROR" for f in out):
         return out
+    for k in ["notional", "initial_price", "maturity_years", "trading_days_per_year", "coupon_per_year", "knock_in_barrier"]:
+        if _bad_number(ts[k]):
+            _f(out, "ERROR", k, f"숫자가 아니거나 NaN·무한대입니다: {ts[k]!r}")
+    for k in ["observation_times", "autocall_strikes"]:
+        if not isinstance(ts[k], list) or not ts[k] or any(_bad_number(x) for x in ts[k]):
+            _f(out, "ERROR", k, "비어 있거나 숫자가 아닌 값(NaN·무한대 포함)이 있습니다.")
+    if any(f.level == "ERROR" for f in out):
+        return out
+    if ts["maturity_years"] <= 0:
+        _f(out, "ERROR", "maturity_years", "만기는 0보다 커야 합니다.")
+    if ts["trading_days_per_year"] <= 0 or ts["trading_days_per_year"] != int(ts["trading_days_per_year"]):
+        _f(out, "ERROR", "trading_days_per_year", "연간 거래일 수는 양의 정수여야 합니다.")
+        return out
+    if any(t <= 0 for t in ts["observation_times"]):
+        _f(out, "ERROR", "observation_times", "평가일은 평가 기준일 이후(0보다 큰 값)여야 합니다.")
 
     obs, ks = ts["observation_times"], ts["autocall_strikes"]
     T, dpy = ts["maturity_years"], ts["trading_days_per_year"]
@@ -46,7 +69,8 @@ def check_termsheet(ts: dict) -> list[Finding]:
         _f(out, "ERROR", "observation_times", f"마지막 평가일({obs[-1]})이 만기({T})와 다릅니다.")
     for t in obs:
         if abs(t * dpy - round(t * dpy)) > 1e-9:
-            _f(out, "WARNING", "observation_times", f"평가일 {t}년이 거래일 격자({dpy}일/년)에 딱 맞지 않아 가장 가까운 날로 반올림됩니다.")
+            _f(out, "ERROR", "observation_times", f"평가일 {t}년이 거래일 격자({dpy}일/년)에 맞지 않습니다. "
+               "반올림하면 가격 계산 날짜와 수익 계산 날짜가 어긋나므로 받지 않습니다.")
     if any(not (0 < k <= 2) for k in ks):
         _f(out, "ERROR", "autocall_strikes", "상환조건은 최초기준가 대비 0~200% 사이여야 합니다.")
     if any(b > a + 1e-12 for a, b in zip(ks, ks[1:])):
@@ -75,6 +99,10 @@ def check_market(mk: dict, maturity: float | None = None) -> list[Finding]:
     if mk.get("data_type") == "synthetic":
         _f(out, "WARNING", "data_type", "합성(가정) 데이터입니다. 실제 시장 가격으로 해석하면 안 됩니다.")
 
+    for k in ("spot", "volatility", "dividend_yield"):
+        if k in mk and mk[k] is not None and _bad_number(mk[k]):
+            _f(out, "ERROR", k, f"숫자가 아니거나 NaN·무한대입니다: {mk[k]!r}")
+            return out
     s = mk.get("spot")
     if s is None or s <= 0:
         _f(out, "ERROR", "spot", "기초자산 가격이 없거나 0 이하입니다.")
@@ -87,6 +115,11 @@ def check_market(mk: dict, maturity: float | None = None) -> list[Finding]:
     if any(r is None for r in rat):
         _f(out, "ERROR", "zero_curve", "누락된 금리가 있습니다.")
         return out
+    if any(_bad_number(x) for x in list(ten) + list(rat)):
+        _f(out, "ERROR", "zero_curve", "만기나 금리에 숫자가 아닌 값(NaN·무한대 포함)이 있습니다.")
+        return out
+    if any(t <= 0 for t in ten):
+        _f(out, "ERROR", "zero_curve.tenors", "만기는 0보다 커야 합니다.")
     if len(set(ten)) != len(ten):
         _f(out, "ERROR", "zero_curve.tenors", "같은 만기가 두 번 들어 있습니다.")
     if any(b <= a for a, b in zip(ten, ten[1:])):
@@ -107,6 +140,8 @@ def check_market(mk: dict, maturity: float | None = None) -> list[Finding]:
         for i, j in enumerate(jumps):
             if j > 0.01:
                 _f(out, "REVIEW", "zero_curve", f"{ten[i+1]}년 전후로 선도금리가 {j:.2%}p 급변합니다. 호가 오류일 수 있습니다.")
+        if ten[0] > 0.5:
+            _f(out, "WARNING", "zero_curve", f"첫 만기({ten[0]}년)가 길어, 그보다 짧은 구간은 첫 금리를 그대로 씁니다(단기 외삽).")
         if maturity is not None and ten[-1] < maturity:
             _f(out, "WARNING", "zero_curve", f"커브 마지막 만기({ten[-1]}년)가 상품 만기({maturity}년)보다 짧아 끝 금리를 그대로 연장합니다.")
 
