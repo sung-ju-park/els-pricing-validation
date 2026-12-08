@@ -16,8 +16,17 @@ from . import audit, quality
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class LoadError(Exception):
+    pass
+
+
 def _load(p):
-    return json.loads(Path(p).read_text(encoding="utf-8"))
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise LoadError(f"파일이 없습니다: {p}")
+    except json.JSONDecodeError as e:
+        raise LoadError(f"JSON 형식이 아닙니다: {p} ({e.msg}, {e.lineno}행)")
 
 
 def main(argv=None):
@@ -31,9 +40,16 @@ def main(argv=None):
     r.add_argument("record")
     a = ap.parse_args(argv)
 
+    try:
+        if a.cmd in ("check", "value"):
+            ts, mk = _load(a.ts), _load(a.mk)
+    except LoadError as e:
+        print(f"[ERROR  ] input: {e}")
+        return 1
+
     if a.cmd == "check":
-        ts, mk = _load(a.ts), _load(a.mk)
-        f = quality.check_termsheet(ts) + quality.check_market(mk, ts.get("maturity_years"))
+        maturity = ts.get("maturity_years") if isinstance(ts, dict) else None
+        f = quality.check_termsheet(ts) + quality.check_market(mk, maturity)
         for x in f:
             print(f"[{x.level:7}] {x.field}: {x.message}")
         print("ERROR 있음 → 평가 불가" if quality.has_error(f) else "평가 가능")
@@ -41,7 +57,7 @@ def main(argv=None):
 
     if a.cmd == "value":
         try:
-            rec = audit.value(_load(a.ts), _load(a.mk), root=ROOT)
+            rec = audit.value(ts, mk, root=ROOT)
         except audit.InputError as e:
             for x in e.findings:
                 print(f"[{x.level:7}] {x.field}: {x.message}")
@@ -52,7 +68,9 @@ def main(argv=None):
         res = rec["results"]
         print(f"FDM  {res['fdm_price']:,.2f}원")
         print(f"MC   {res['mc_price']:,.2f}원 ± {1.96 * res['mc_stderr']:.2f} (95%)")
-        print(f"차이 {res['fdm_minus_mc']:+.2f}원 (표준오차의 {res['z_score']:+.2f}배) → {res['cross_check']}")
+        z = res["z_score"]
+        z_txt = f"표준오차의 {z:+.2f}배" if z is not None else "표준오차 0"
+        print(f"차이 {res['fdm_minus_mc']:+.2f}원 ({z_txt}) → {res['cross_check']}")
         print("기록:", audit.save(rec, ROOT / "runs"))
         return 0
 

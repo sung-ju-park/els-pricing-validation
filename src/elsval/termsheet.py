@@ -39,8 +39,21 @@ class StepDownELS:
 
     def check_engine_inputs(self, monitoring: str) -> None:
         """엔진에 바로 넣을 때도 계산이 틀어지지 않게 막는 최소 점검 (입력 점검 모듈을 거치지 않은 경우 대비)."""
-        if monitoring not in MONITORING:
-            raise ValueError(f"낙인 관측 방식은 {MONITORING} 중 하나여야 합니다: {monitoring!r}")
+        from . import checks
+        checks.choice("낙인 관측 방식", monitoring, MONITORING)
+        checks.number("명목금액", self.notional, positive=True)
+        checks.number("최초기준가", self.initial_price, positive=True)
+        checks.number("연 수익률", self.coupon_per_year, nonneg=True)
+        checks.horizon_days(self.maturity, self.days_per_year)
+        if not self.obs_times or len(self.obs_times) != len(self.strikes):
+            raise ValueError("평가일과 상환조건의 개수가 다르거나 비어 있습니다.")
+        for t, k in zip(self.obs_times, self.strikes):
+            checks.number("평가일", t, positive=True)
+            checks.number("상환조건", k, positive=True)
+        if any(b <= a for a, b in zip(self.obs_times, self.obs_times[1:])):
+            raise ValueError("평가일이 순서대로 늘어나지 않습니다.")
+        if abs(self.obs_times[-1] - self.maturity) > 1e-12:
+            raise ValueError("마지막 평가일이 만기와 다릅니다.")
         for t in self.obs_times:
             if abs(t * self.days_per_year - round(t * self.days_per_year)) > 1e-9:
                 raise ValueError(f"평가일 {t}년이 거래일 격자({self.days_per_year}일/년)에 맞지 않습니다. "

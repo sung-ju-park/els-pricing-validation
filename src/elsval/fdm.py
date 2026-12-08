@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.linalg import solve_banded
 
+from . import checks
 from .market import Market
 from .termsheet import StepDownELS
 
@@ -167,8 +168,14 @@ def price_els(els: StepDownELS, market: Market, nodes_to_barrier: int = 120,
         raise ValueError(f"rannacher는 none/obs/all 중 하나여야 합니다: {rannacher!r}")
     if barrier_node not in ("average", "knock_in"):
         raise ValueError(f"barrier_node는 average/knock_in 중 하나여야 합니다: {barrier_node!r}")
-    if nodes_to_barrier < 2 or steps_per_day < 1 or not (0 <= theta <= 1):
-        raise ValueError("격자 설정이 올바르지 않습니다(격자점 ≥ 2, 하루 단계 ≥ 1, 0 ≤ θ ≤ 1).")
+    checks.integer("낙인선~현재가 격자점 수", nodes_to_barrier, lo=2, hi=20_000)
+    checks.integer("하루 시간 단계 수", steps_per_day, lo=1, hi=1_000)
+    checks.number("θ", theta, lo=0.0, hi=1.0)
+    checks.integer("stop_day", stop_day, lo=0, hi=els.n_days - 1)
+    checks.number("격자 아래 끝 비율", s_min_ratio, positive=True)
+    checks.number("격자 위 끝 비율", s_max_ratio, positive=True)
+    checks.choice("cell_avg", cell_avg, (True, False))
+    checks.market(market)
     S0, P0 = market.spot, els.initial_price
     B = els.ki_barrier * P0
     if not (s_min_ratio * P0 < B and S0 > B and s_max_ratio * P0 > max(S0, P0)):
@@ -237,6 +244,16 @@ def price_els(els: StepDownELS, market: Market, nodes_to_barrier: int = 120,
 # ---------------------------------------------------------------- 검증용 기초 상품
 def price_european(S0, K, T, market: Market, kind="put", nodes_per_ln2=200, steps_per_day=2,
                    theta=0.5, rannacher=True, cell_avg=True, dpy=252) -> FDMResult:
+    checks.number("S0", S0, positive=True)
+    checks.number("행사가", K, positive=True)
+    checks.horizon_days(T, dpy)
+    checks.choice("옵션 종류", kind, ("call", "put"))
+    checks.integer("격자 밀도", nodes_per_ln2, lo=2, hi=20_000)
+    checks.integer("하루 시간 단계 수", steps_per_day, lo=1, hi=1_000)
+    checks.number("θ", theta, lo=0.0, hi=1.0)
+    checks.market(market)
+    if not (0.02 * K < S0 < 5 * K):
+        raise ValueError("현재가가 격자 범위(행사가의 2%~500%) 밖입니다.")
     t0 = time.perf_counter()
     dx = math.log(2) / nodes_per_ln2
     grid = make_grid(S0, dx, 0.02 * K, 5 * K)
@@ -268,8 +285,17 @@ def price_european(S0, K, T, market: Market, kind="put", nodes_per_ln2=200, step
 
 def price_down_in_put(S0, K, H, T, market: Market, monitoring="continuous", nodes_to_barrier=150,
                       steps_per_day=2, theta=0.5, rannacher=True, dpy=252) -> FDMResult:
-    if monitoring not in ("daily_close", "continuous"):
-        raise ValueError(f"낙인 관측 방식은 daily_close/continuous 중 하나여야 합니다: {monitoring!r}")
+    checks.choice("낙인 관측 방식", monitoring, ("daily_close", "continuous"))
+    checks.number("S0", S0, positive=True)
+    checks.number("행사가", K, positive=True)
+    checks.number("배리어", H, positive=True)
+    checks.horizon_days(T, dpy)
+    checks.integer("낙인선~현재가 격자점 수", nodes_to_barrier, lo=2, hi=20_000)
+    checks.integer("하루 시간 단계 수", steps_per_day, lo=1, hi=1_000)
+    checks.number("θ", theta, lo=0.0, hi=1.0)
+    checks.market(market)
+    if not (0.02 * K < H < S0 < 5 * K):
+        raise ValueError("하방 낙인 풋은 행사가의 2% < 배리어 < 현재가 < 행사가의 500% 이어야 합니다.")
     t0 = time.perf_counter()
     dx = math.log(S0 / H) / nodes_to_barrier
     grid = make_grid(S0, dx, 0.02 * K, 5 * K, barrier=H)

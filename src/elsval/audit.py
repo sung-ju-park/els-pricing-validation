@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import platform
 import subprocess
 import uuid
@@ -72,9 +73,10 @@ class InputError(Exception):
                          + "; ".join(f"{f.field}: {f.message}" for f in findings if f.level == "ERROR"))
 
 
-def load_and_check(ts_raw: dict, mk_raw: dict):
+def load_and_check(ts_raw, mk_raw):
+    maturity = ts_raw.get("maturity_years") if isinstance(ts_raw, dict) else None
     f = quality.check_termsheet(ts_raw)
-    f += quality.check_market(mk_raw, ts_raw.get("maturity_years"))
+    f += quality.check_market(mk_raw, maturity)
     if quality.has_error(f):
         raise InputError(f)
     return els_from_raw(ts_raw), market_from_raw(mk_raw), f
@@ -92,7 +94,14 @@ def value(ts_raw: dict, mk_raw: dict, settings: dict | None = None, root: Path |
     els, market, findings = load_and_check(ts_raw, mk_raw)
     f = fdm.price_els(els, market, **settings["fdm"])
     m = mc.price_els(els, market, **settings["mc"])
-    z = (f.price - m.price) / m.stderr
+    diff = f.price - m.price
+    if m.stderr > 0:
+        z = diff / m.stderr
+        cross = "PASS" if abs(z) <= 3 else "REVIEW"
+    else:
+        # 모든 경로의 지급액이 같아 표준오차가 0인 경우(결정론적 상품·극한 조건): 두 값이 같아야 PASS
+        z = 0.0 if abs(diff) <= 1e-6 * max(1.0, abs(f.price)) else float("inf")
+        cross = "PASS" if z == 0.0 else "REVIEW"
     _, delta, gamma = f.greeks()
     j = f.grid.j0 - 1
     now = datetime.now(timezone.utc)
@@ -112,8 +121,8 @@ def value(ts_raw: dict, mk_raw: dict, settings: dict | None = None, root: Path |
         "results": {
             "fdm_price": f.price, "fdm_seconds": round(f.seconds, 2),
             "mc_price": m.price, "mc_stderr": m.stderr, "mc_seconds": round(m.seconds, 2),
-            "fdm_minus_mc": f.price - m.price, "z_score": z,
-            "cross_check": "PASS" if abs(z) <= 3 else "REVIEW",
+            "fdm_minus_mc": diff, "z_score": z if math.isfinite(z) else None,
+            "cross_check": cross,
             "fdm_delta": float(delta[j]), "fdm_gamma": float(gamma[j]),
             "redemption_prob": m.extra["redemption_prob"],
         },

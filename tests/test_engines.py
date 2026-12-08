@@ -225,3 +225,60 @@ def test_reproduce_detects_change_in_any_result(tmp_path):
     p2.write_text(json.dumps(tampered, ensure_ascii=False), encoding="utf-8")
     out = audit.reproduce(p2, ROOT)
     assert out["verdict"] == "NOT_REPRODUCED" and "fdm_gamma" in out["differences"]
+
+
+# ------------------------------------------------ 4차 리뷰: 상위 함수 방어, 엔진 입력 통일, 표준오차 0
+@pytest.mark.parametrize("ts_raw", [[1, 2, 3], "termsheet", None])
+def test_load_and_check_bad_termsheet_types(ts_raw):
+    with pytest.raises(audit.InputError) as e:
+        audit.load_and_check(ts_raw, MK)
+    assert any(f.level == "ERROR" for f in e.value.findings)
+
+
+def test_cli_check_bad_files(tmp_path):
+    from elsval import cli
+    p = tmp_path / "ts.json"
+    for content in ("[1, 2, 3]", "null", "\"x\"", "{not json"):
+        p.write_text(content, encoding="utf-8")
+        assert cli.main(["check", "--ts", str(p)]) == 1          # 예외 없이 ERROR로 끝나야 함
+    assert cli.main(["check", "--ts", str(tmp_path / "없는파일.json")]) == 1
+
+
+@pytest.mark.parametrize("kw", [
+    {"steps_per_day": 2.5}, {"nodes_to_barrier": 10.0}, {"stop_day": -1}, {"stop_day": 756},
+    {"theta": 1.5}, {"s_max_ratio": float("nan")}, {"cell_avg": "yes"},
+])
+def test_fdm_els_rejects_bad_settings(kw):
+    with pytest.raises(ValueError):
+        fdm.price_els(E, M, **{"nodes_to_barrier": 60, **kw})
+
+
+@pytest.mark.parametrize("call", [
+    lambda: fdm.price_european(100, 100, 1.0, M, "putt"),
+    lambda: fdm.price_european(100, -1, 1.0, M),
+    lambda: fdm.price_european(100, 100, 0.3, M),               # 0.3년 = 75.6거래일 → 격자에 안 맞음
+    lambda: fdm.price_down_in_put(100, 100, 120, 1.0, M),       # 배리어가 현재가보다 위
+    lambda: fdm.price_down_in_put(100, 100, 70, 1.0, M, nodes_to_barrier=1.5),
+    lambda: mc.price_european(100, 100, 1.0, M, n_paths=1),
+    lambda: mc.price_european(100, 100, float("inf"), M),
+    lambda: mc.price_down_in_put(100, 100, 70, 1.0, M, n_paths=1000.0),
+    lambda: mc.price_els(E, M, n_paths=10_000, chunk=5_000.5),
+    lambda: mc.price_els(E, M.bumped(vol=float("nan")), n_paths=1000),
+])
+def test_engines_raise_clear_value_errors(call):
+    with pytest.raises(ValueError):
+        call()
+
+
+def test_value_handles_zero_mc_stderr():
+    """모든 경로의 지급액이 같아 MC 표준오차가 0이 되는 경우에도 0으로 나누지 않고 판정해야 함."""
+    from unittest import mock
+    small = {"fdm": {"nodes_to_barrier": 60, "steps_per_day": 1, "theta": 0.5, "rannacher": "all", "cell_avg": True},
+             "mc": {"n_paths": 2_000, "seed": 1, "antithetic": False, "control": False}}
+    f_price = fdm.price_els(E, M, **small["fdm"]).price
+    for mc_price, expect in [(f_price, "PASS"), (f_price + 1.0, "REVIEW")]:
+        fake = mc.MCResult(mc_price, 0.0, 2_000, 0.0, {"redemption_prob": [1.0] + [0.0] * 6})
+        with mock.patch.object(mc, "price_els", return_value=fake):
+            rec = audit.value(TS, MK, small, ROOT)
+        assert rec["results"]["cross_check"] == expect
+        assert (rec["results"]["z_score"] == 0.0) if expect == "PASS" else (rec["results"]["z_score"] is None)

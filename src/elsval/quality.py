@@ -167,7 +167,7 @@ def check_market(mk: dict, maturity: float | None = None) -> list[Finding]:
                 _f(out, "REVIEW", "zero_curve", f"{ten[i+1]}년 전후로 선도금리가 {j:.2%}p 급변합니다. 호가 오류일 수 있습니다.")
         if ten[0] > 0.5:
             _f(out, "WARNING", "zero_curve", f"첫 만기({ten[0]}년)가 길어, 그보다 짧은 구간은 첫 금리를 그대로 씁니다(단기 외삽).")
-        if maturity is not None and ten[-1] < maturity:
+        if maturity is not None and not _bad_number(maturity) and ten[-1] < maturity:
             _f(out, "WARNING", "zero_curve", f"커브 마지막 만기({ten[-1]}년)가 상품 만기({maturity}년)보다 짧아 끝 금리를 그대로 연장합니다.")
 
     v = mk.get("volatility")
