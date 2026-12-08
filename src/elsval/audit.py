@@ -9,6 +9,7 @@ import hashlib
 import json
 import platform
 import subprocess
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,6 +33,27 @@ def git_commit(root: Path) -> str:
         return out.stdout.strip()
     except Exception:
         return "unknown"
+
+
+def git_dirty(root: Path) -> bool | None:
+    """커밋하지 않은 코드 변경이 있으면 True (그 상태의 코드는 커밋 번호만으로 다시 만들 수 없음)."""
+    try:
+        out = subprocess.run(["git", "status", "--porcelain", "--", "src"], cwd=root,
+                             capture_output=True, text=True, check=True)
+        return bool(out.stdout.strip())
+    except Exception:
+        return None
+
+
+def dependency_versions() -> dict:
+    import scipy
+    v = {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__}
+    try:
+        import QuantLib as ql
+        v["QuantLib"] = ql.__version__
+    except ImportError:
+        v["QuantLib"] = None
+    return v
 
 
 class InputError(Exception):
@@ -64,12 +86,14 @@ def value(ts_raw: dict, mk_raw: dict, settings: dict | None = None, root: Path |
     z = (f.price - m.price) / m.stderr
     _, delta, gamma = f.greeks()
     j = f.grid.j0 - 1
+    now = datetime.now(timezone.utc)
     rec = {
-        "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "run_id": now.strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6],
+        "run_at": now.isoformat(timespec="seconds"),
         "model_version": MODEL_VERSION,
         "code_commit": git_commit(root or Path.cwd()),
-        "python": platform.python_version(),
-        "numpy": np.__version__,
+        "code_dirty": git_dirty(root or Path.cwd()),
+        "versions": dependency_versions(),
         "inputs": {"termsheet": ts_raw, "market": mk_raw,
                    "termsheet_sha256": sha256_of(ts_raw), "market_sha256": sha256_of(mk_raw)},
         "settings": settings,
@@ -87,10 +111,11 @@ def value(ts_raw: dict, mk_raw: dict, settings: dict | None = None, root: Path |
 
 
 def save(rec: dict, out_dir: Path) -> Path:
+    """실행마다 새 파일. 같은 입력을 다시 평가해도 예전 기록을 덮어쓰지 않습니다."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    name = f"run_{rec['inputs']['termsheet_sha256'][:8]}_{rec['inputs']['market_sha256'][:8]}.json"
-    p = out_dir / name
-    p.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+    p = out_dir / f"run_{rec['run_id']}.json"
+    with open(p, "x", encoding="utf-8") as f:          # 'x': 이미 있으면 에러 (덮어쓰기 방지)
+        f.write(json.dumps(rec, ensure_ascii=False, indent=2))
     return p
 
 
@@ -102,6 +127,18 @@ def reproduce(path: Path, root: Path | None = None) -> dict:
     diffs = {k: new["results"][k] - old["results"][k] for k in keys}
     same_inputs = (sha256_of(old["inputs"]["termsheet"]) == old["inputs"]["termsheet_sha256"]
                    and sha256_of(old["inputs"]["market"]) == old["inputs"]["market_sha256"])
-    return {"inputs_unchanged": same_inputs, "diffs": diffs,
-            "reproduced": same_inputs and all(abs(v) < 1e-9 for v in diffs.values()),
-            "old_commit": old["code_commit"], "new_commit": new["code_commit"]}
+    numbers_match = all(abs(v) < 1e-9 for v in diffs.values())
+    same_code = (old["code_commit"] == new["code_commit"] and old["model_version"] == new["model_version"]
+                 and not old.get("code_dirty") and not new.get("code_dirty"))
+    same_versions = old.get("versions") == new.get("versions")
+    if same_inputs and numbers_match and same_code and same_versions:
+        verdict = "REPRODUCED"            # 같은 입력·코드·라이브러리로 같은 숫자
+    elif same_inputs and numbers_match:
+        verdict = "SAME_NUMBERS_DIFFERENT_ENV"   # 숫자는 같지만 코드나 라이브러리 버전이 다름
+    else:
+        verdict = "NOT_REPRODUCED"
+    return {"verdict": verdict, "reproduced": verdict == "REPRODUCED",
+            "inputs_unchanged": same_inputs, "numbers_match": numbers_match, "diffs": diffs,
+            "same_code": same_code, "same_versions": same_versions,
+            "old": {"run_id": old.get("run_id"), "commit": old["code_commit"], "versions": old.get("versions")},
+            "new": {"commit": new["code_commit"], "versions": new.get("versions")}}

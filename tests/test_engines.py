@@ -125,3 +125,22 @@ REGRESSION_FAST_FDM = 10002.408241  # 이 설정으로 처음 확정한 값. 코
 def test_regression_fdm_price():
     assert fdm.price_els(E, M, nodes_to_barrier=60, steps_per_day=2, rannacher="all").price == pytest.approx(
         REGRESSION_FAST_FDM, abs=1e-5)
+
+
+def test_antithetic_pairs_stay_within_chunk():
+    """대조변량 짝은 같은 묶음 안의 +Z/−Z끼리 지어야 함 (짝짓기 버그 회귀 방지).
+    지급액이 만기 주가에 비례하는 경우(첫날 낙인·조기상환 불가)는 +Z/−Z가 서로 크게 상쇄되므로,
+    여러 묶음으로 나눠도 표준오차가 기본 방식보다 확실히 작아야 한다. 짝을 잘못 지으면 거의 같아진다."""
+    e3 = E.with_(strikes=(50.0,) * 6, ki_barrier=1.5)
+    plain = mc.price_els(e3, M, n_paths=40_000, seed=21, chunk=10_000)
+    anti = mc.price_els(e3, M, n_paths=40_000, seed=21, antithetic=True, chunk=10_000)
+    assert anti.n_paths == 40_000 and anti.extra["independent_samples"] == 20_000
+    assert anti.stderr < 0.5 * plain.stderr
+
+
+def test_audit_save_never_overwrites(tmp_path):
+    rec = {"run_id": "TEST-1", "inputs": {}}
+    p = audit.save(rec, tmp_path)
+    assert p.exists()
+    with pytest.raises(FileExistsError):
+        audit.save(rec, tmp_path)

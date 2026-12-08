@@ -1,9 +1,15 @@
 {
-  "run_at": "2026-12-08T08:00:33+00:00",
+  "run_id": "20261208T115653Z-84a769",
+  "run_at": "2026-12-08T11:56:53+00:00",
   "model_version": "0.1.0",
-  "code_commit": "8a61829",
-  "python": "3.13.18",
-  "numpy": "2.5.3",
+  "code_commit": "b0d5677",
+  "code_dirty": true,
+  "versions": {
+    "python": "3.13.18",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "QuantLib": "1.44"
+  },
   "inputs": {
     "termsheet": {
       "name": "단일 기초자산 스텝다운 ELS (예시 계약)",
@@ -88,12 +94,12 @@
   ],
   "results": {
     "fdm_price": 10002.922254006906,
-    "fdm_seconds": 2.17,
-    "mc_price": 10003.083648450756,
-    "mc_stderr": 0.920793056972225,
-    "mc_seconds": 7.95,
-    "fdm_minus_mc": -0.16139444385044044,
-    "z_score": -0.17527765074721754,
+    "fdm_seconds": 1.93,
+    "mc_price": 10003.024504024512,
+    "mc_stderr": 0.9159380394404815,
+    "mc_seconds": 7.63,
+    "fdm_minus_mc": -0.10225001760591113,
+    "z_score": -0.11163420799552395,
     "cross_check": "PASS",
     "fdm_delta": 16.224025103808895,
     "fdm_gamma": -1.457551508756418,

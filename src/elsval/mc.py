@@ -47,8 +47,17 @@ def _normals(rng, n, antithetic):
     return np.concatenate([z, -z])
 
 
+def _pair(a):
+    """한 묶음 안에서 만든 +Z 경로(앞 절반)와 −Z 경로(뒤 절반)를 짝지어 평균."""
+    h = len(a) // 2
+    return 0.5 * (a[:h] + a[h:])
+
+
 def _summarize(samples, antithetic, controls=None, control_means=None):
-    """표본 평균과 표준오차. 대조변량이면 짝끼리 먼저 평균, 통제변량이면 회귀로 보정."""
+    """표본 평균과 표준오차. 대조변량이면 짝끼리 먼저 평균, 통제변량이면 회귀로 보정.
+
+    antithetic=True는 samples 전체가 '한 번에' 만든 경로일 때만 씁니다(앞 절반 +Z, 뒤 절반 −Z).
+    여러 묶음으로 나눠 만든 경우에는 묶음마다 _pair로 먼저 짝 평균을 내고 antithetic=False로 넘깁니다."""
     y = np.asarray(samples, float)
     X = None if controls is None else np.asarray(controls, float)
     if antithetic:
@@ -130,15 +139,16 @@ def price_els(els: StepDownELS, market: Market, n_paths: int = 100_000, seed: in
                 pv[loss] = els.notional * S[loss] / els.initial_price * dfs[d]
                 redeem_k[full] = k
                 redeem_k[loss] = k + 1          # k+1 = 낙인 손실 상환
-        ys.append(pv)
+        ys.append(_pair(pv) if antithetic else pv)
         if control:
             ST = obs_S[:, last]
             dig = [(obs_S[:, k] >= els.strikes[k] * els.initial_price) * dfs[els.obs_days[k]]
                    for k in range(last + 1)]
             P0, B = els.initial_price, els.ki_barrier * els.initial_price
             K_T = els.strikes[last] * P0
-            xs.append(np.column_stack(dig + [dfs[-1] * np.maximum(K_T - ST, 0.0),
-                                             dfs[-1] * np.maximum(B - ST, 0.0), dfs[-1] * ST]))
+            Xc = np.column_stack(dig + [dfs[-1] * np.maximum(K_T - ST, 0.0),
+                                        dfs[-1] * np.maximum(B - ST, 0.0), dfs[-1] * ST])
+            xs.append(_pair(Xc) if antithetic else Xc)
         hist += np.bincount(redeem_k, minlength=last + 2)
         done += n
 
@@ -153,13 +163,14 @@ def price_els(els: StepDownELS, market: Market, n_paths: int = 100_000, seed: in
         mu += [bs_price(S0, els.strikes[-1] * P0, T, r_eq, market.div, market.vol, "put"),
                bs_price(S0, els.ki_barrier * P0, T, r_eq, market.div, market.vol, "put"),
                S0 * math.exp(-market.div * T)]
-        price, se, extra = _summarize(y, antithetic, X, mu)
+        price, se, extra = _summarize(y, False, X, mu)   # 짝 평균은 묶음 안에서 이미 냄
     else:
-        price, se, extra = _summarize(y, antithetic)
+        price, se, extra = _summarize(y, False)
+    extra["independent_samples"] = len(y)                  # 대조변량이면 짝 수
     extra["redemption_prob"] = (hist / hist.sum()).tolist()   # [1차..만기 상환, 낙인 손실]
     if return_samples:
         extra["samples"] = y
-    return MCResult(price, se, len(y), time.perf_counter() - t0, extra)
+    return MCResult(price, se, done, time.perf_counter() - t0, extra)
 
 
 def price_european(S0, K, T, market: Market, kind="put", n_paths=200_000, seed=1, dpy=252,

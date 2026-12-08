@@ -149,9 +149,15 @@ def _run(grid, market, n_days, dpy, steps_per_day, theta, rannacher, terminal, b
 def price_els(els: StepDownELS, market: Market, nodes_to_barrier: int = 120,
               steps_per_day: int = 2, theta: float = 0.5, rannacher: str = "obs",
               cell_avg: bool = True, monitoring: str | None = None,
-              s_min: float = 0.5, s_max_ratio: float = 4.0, stop_day: int = 0) -> FDMResult:
+              s_min: float = 0.5, s_max_ratio: float = 4.0, stop_day: int = 0,
+              barrier_node: str = "average") -> FDMResult:
     """스텝다운 ELS. rannacher: 'none' | 'obs'(만기·평가일 직후) | 'all'(매일 낙인 확인 직후까지).
-    stop_day > 0 이면 그 날짜 시점의 값(남은 일정 그대로)을 돌려줍니다."""
+    stop_day > 0 이면 그 날짜 시점의 값(남은 일정 그대로)을 돌려줍니다.
+
+    barrier_node (매일 관측일 때 낙인선과 딱 겹치는 격자점 처리):
+      'average'   : 그 격자점이 대표하는 칸의 절반은 낙인선 아래, 절반은 위이므로 두 상태 값을 반씩 섞음(칸 평균)
+      'knock_in'  : 계약 문구(기준 '이하'면 낙인)대로 그 격자점을 낙인으로 처리
+    격자를 촘촘히 하면 두 방식은 같은 값으로 모입니다(reports 참고)."""
     t0 = time.perf_counter()
     monitoring = monitoring or els.ki_monitoring
     S0, P0 = market.spot, els.initial_price
@@ -174,7 +180,7 @@ def price_els(els: StepDownELS, market: Market, nodes_to_barrier: int = 120,
     def apply_ki(V):
         V = V.copy()
         V[:jB, 0] = V[:jB, 1]
-        if cell_avg and monitoring == "daily_close":
+        if cell_avg and monitoring == "daily_close" and barrier_node == "average":
             V[jB, 0] = 0.5 * (V[jB, 0] + V[jB, 1])
         else:
             V[jB, 0] = V[jB, 1]
