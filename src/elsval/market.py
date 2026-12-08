@@ -61,8 +61,19 @@ def load_market_raw(path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+SUPPORTED_COMPOUNDING = ("continuous",)
+SUPPORTED_INTERPOLATION = ("linear_on_zero_rate",)
+
+
 def market_from_raw(raw: dict) -> Market:
+    """입력에 적힌 복리·보간 방식이 이 엔진의 실제 계산 방식과 다르면 받지 않습니다
+    (설정만 바꾸고 계산은 그대로인 상황을 막기 위함)."""
     zc = raw["zero_curve"]
+    comp = zc.get("compounding", "continuous")
+    interp = zc.get("interpolation", "linear_on_zero_rate")
+    if comp not in SUPPORTED_COMPOUNDING or interp not in SUPPORTED_INTERPOLATION:
+        raise ValueError(f"지원하지 않는 금리커브 설정입니다(복리 {comp!r}, 보간 {interp!r}). "
+                         f"지원: 복리 {SUPPORTED_COMPOUNDING}, 보간 {SUPPORTED_INTERPOLATION}")
     return Market(
         spot=float(raw["spot"]),
         curve=ZeroCurve(tuple(map(float, zc["tenors"])), tuple(map(float, zc["zero_rates"]))),

@@ -54,7 +54,7 @@ def _pair(a):
 
 
 def _summarize(samples, antithetic, controls=None, control_means=None):
-    """표본 평균과 표준오차. 대조변량이면 짝끼리 먼저 평균, 통제변량이면 회귀로 보정.
+    """표본 평균과 표준오차. 반대난수법이면 짝끼리 먼저 평균, 통제변량이면 회귀로 보정.
 
     antithetic=True는 samples 전체가 '한 번에' 만든 경로일 때만 씁니다(앞 절반 +Z, 뒤 절반 −Z).
     여러 묶음으로 나눠 만든 경우에는 묶음마다 _pair로 먼저 짝 평균을 내고 antithetic=False로 넘깁니다."""
@@ -169,7 +169,7 @@ def price_els(els: StepDownELS, market: Market, n_paths: int = 100_000, seed: in
         price, se, extra = _summarize(y, False, X, mu)   # 짝 평균은 묶음 안에서 이미 냄
     else:
         price, se, extra = _summarize(y, False)
-    extra["independent_samples"] = len(y)                  # 대조변량이면 짝 수
+    extra["independent_samples"] = len(y)                  # 반대난수법이면 짝 수
     extra["redemption_prob"] = (hist / hist.sum()).tolist()   # [1차..만기 상환, 낙인 손실]
     if return_samples:
         extra["samples"] = y

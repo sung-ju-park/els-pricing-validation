@@ -128,7 +128,7 @@ def test_regression_fdm_price():
 
 
 def test_antithetic_pairs_stay_within_chunk():
-    """대조변량 짝은 같은 묶음 안의 +Z/−Z끼리 지어야 함 (짝짓기 버그 회귀 방지).
+    """반대난수법 짝은 같은 묶음 안의 +Z/−Z끼리 지어야 함 (짝짓기 버그 회귀 방지).
     지급액이 만기 주가에 비례하는 경우(첫날 낙인·조기상환 불가)는 +Z/−Z가 서로 크게 상쇄되므로,
     여러 묶음으로 나눠도 표준오차가 기본 방식보다 확실히 작아야 한다. 짝을 잘못 지으면 거의 같아진다."""
     e3 = E.with_(strikes=(50.0,) * 6, ki_barrier=1.5)
@@ -192,3 +192,36 @@ def test_termsheet_fuzz_rejects_bad_values(patch):
 def test_fdm_rejects_grid_not_covering_barrier():
     with pytest.raises(ValueError):
         fdm.price_els(E, M, s_min_ratio=0.6)              # 아래 끝이 낙인선(0.5)보다 위
+
+
+# ------------------------------------------------ 3차 리뷰: 입력 방어, 커브 설정, 재현 판정
+@pytest.mark.parametrize("patch", [
+    {"valuation_date": None}, {"valuation_date": 20261208}, {"zero_curve": None},
+    {"zero_curve": {"tenors": "1,2,3", "zero_rates": [0.02]}},
+])
+def test_market_bad_types_return_error_not_crash(patch):
+    f = quality.check_market({**MK, **patch}, 3.0)       # 예외 없이 ERROR로 돌려줘야 함
+    assert quality.has_error(f)
+
+
+@pytest.mark.parametrize("key,value", [("compounding", "annual"), ("interpolation", "cubic_spline")])
+def test_unsupported_curve_settings_rejected(key, value):
+    bad = json.loads(json.dumps(MK))
+    bad["zero_curve"][key] = value
+    assert quality.has_error(quality.check_market(bad, 3.0))
+    with pytest.raises(ValueError):
+        market_from_raw(bad)
+
+
+def test_reproduce_detects_change_in_any_result(tmp_path):
+    small = {"fdm": {"nodes_to_barrier": 60, "steps_per_day": 1, "theta": 0.5, "rannacher": "all", "cell_avg": True},
+             "mc": {"n_paths": 20_000, "seed": 3, "antithetic": True, "control": True}}
+    rec = audit.value(TS, MK, small, ROOT)
+    p = audit.save(rec, tmp_path)
+    assert audit.reproduce(p, ROOT)["verdict"] == "REPRODUCED"
+    tampered = json.loads(p.read_text(encoding="utf-8"))
+    tampered["results"]["fdm_gamma"] += 0.01               # 가격은 그대로, 감마만 다르게
+    p2 = tmp_path / "tampered.json"
+    p2.write_text(json.dumps(tampered, ensure_ascii=False), encoding="utf-8")
+    out = audit.reproduce(p2, ROOT)
+    assert out["verdict"] == "NOT_REPRODUCED" and "fdm_gamma" in out["differences"]

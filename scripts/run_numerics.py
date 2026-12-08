@@ -65,7 +65,8 @@ fine = fdm.price_els(e, m, nodes_to_barrier=480, steps_per_day=32, stop_day=stop
 S, d, g = fine.greeks()
 sel = (S > 80) & (S < 100)
 ran["기준(하루 32단계)"] = {"S": S[sel].tolist(), "gamma": g[sel].tolist()}
-out["rannacher"] = {k: {kk: vv for kk, vv in v.items() if kk not in ("S", "gamma", "delta")} for k, v in ran.items()}
+out["rannacher"] = {k: {kk: vv for kk, vv in v.items() if kk not in ("S", "gamma", "delta")}
+                    for k, v in ran.items() if "gamma_min" in v}   # 기준 곡선은 그림용. 정확도 비교는 run_rannacher_accuracy.py
 
 # ---------------------------------------------------------------- 3. 민감도 (델타·감마·베가)
 def fdm_greeks(spot):

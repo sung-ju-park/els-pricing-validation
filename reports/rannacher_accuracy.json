@@ -1,0 +1,55 @@
+{
+  "window": [
+    80,
+    100
+  ],
+  "nodes": 154,
+  "reference": "Rannacher, 하루 64단계",
+  "reference_gamma_range": [
+    -33.04593868725001,
+    18.355864401805086
+  ],
+  "reference_check_32_vs_64_max_abs": 0.012148811948279103,
+  "rows": [
+    {
+      "case": "크랭크-니콜슨만, 하루 1단계",
+      "steps_per_day": 1,
+      "rannacher": "none",
+      "rmse": 546.6657758070445,
+      "mae": 81.05963275794412,
+      "max_abs": 5085.236679154484
+    },
+    {
+      "case": "크랭크-니콜슨만, 하루 8단계",
+      "steps_per_day": 8,
+      "rannacher": "none",
+      "rmse": 62.5989391519219,
+      "mae": 12.132135684034276,
+      "max_abs": 470.90091135082844
+    },
+    {
+      "case": "Rannacher, 하루 1단계",
+      "steps_per_day": 1,
+      "rannacher": "obs",
+      "rmse": 6.155499494942004,
+      "mae": 2.595651132260858,
+      "max_abs": 25.04447891038587
+    },
+    {
+      "case": "Rannacher, 하루 4단계",
+      "steps_per_day": 4,
+      "rannacher": "obs",
+      "rmse": 0.42073488450789187,
+      "mae": 0.23160573009716362,
+      "max_abs": 1.5689292503756
+    },
+    {
+      "case": "Rannacher, 하루 8단계",
+      "steps_per_day": 8,
+      "rannacher": "obs",
+      "rmse": 0.09226864650235332,
+      "mae": 0.050490251253249935,
+      "max_abs": 0.30166484079778755
+    }
+  ]
+}

@@ -30,8 +30,15 @@ def _bad_number(x) -> bool:
     return not math.isfinite(x)
 
 
+SUPPORTED_COMPOUNDING = ("continuous",)
+SUPPORTED_INTERPOLATION = ("linear_on_zero_rate",)
+
+
 def check_termsheet(ts: dict) -> list[Finding]:
     out: list[Finding] = []
+    if not isinstance(ts, dict):
+        _f(out, "ERROR", "termsheet", "계약 조건이 JSON 객체(딕셔너리)가 아닙니다.")
+        return out
     need = ["notional", "initial_price", "maturity_years", "trading_days_per_year",
             "observation_times", "autocall_strikes", "coupon_per_year", "knock_in_barrier"]
     for k in need:
@@ -92,10 +99,16 @@ def check_termsheet(ts: dict) -> list[Finding]:
 
 def check_market(mk: dict, maturity: float | None = None) -> list[Finding]:
     out: list[Finding] = []
+    if not isinstance(mk, dict):
+        _f(out, "ERROR", "market", "시장 데이터가 JSON 객체(딕셔너리)가 아닙니다.")
+        return out
+    vd = mk.get("valuation_date")
     try:
-        date.fromisoformat(mk.get("valuation_date", ""))
+        if not isinstance(vd, str):
+            raise ValueError
+        date.fromisoformat(vd)
     except ValueError:
-        _f(out, "ERROR", "valuation_date", "평가일이 없거나 날짜 형식(YYYY-MM-DD)이 아닙니다.")
+        _f(out, "ERROR", "valuation_date", "평가일이 없거나 날짜 형식(YYYY-MM-DD 문자열)이 아닙니다.")
     if mk.get("data_type") == "synthetic":
         _f(out, "WARNING", "data_type", "합성(가정) 데이터입니다. 실제 시장 가격으로 해석하면 안 됩니다.")
 
@@ -107,8 +120,20 @@ def check_market(mk: dict, maturity: float | None = None) -> list[Finding]:
     if s is None or s <= 0:
         _f(out, "ERROR", "spot", "기초자산 가격이 없거나 0 이하입니다.")
 
-    zc = mk.get("zero_curve", {})
-    ten, rat = zc.get("tenors", []), zc.get("zero_rates", [])
+    zc = mk.get("zero_curve")
+    if not isinstance(zc, dict):
+        _f(out, "ERROR", "zero_curve", "금리커브가 없거나 JSON 객체(딕셔너리)가 아닙니다.")
+        return out
+    if zc.get("compounding", "continuous") not in SUPPORTED_COMPOUNDING:
+        _f(out, "ERROR", "zero_curve.compounding",
+           f"지원하지 않는 복리 방식입니다: {zc.get('compounding')!r}. 이 엔진은 {SUPPORTED_COMPOUNDING} 만 계산합니다.")
+    if zc.get("interpolation", "linear_on_zero_rate") not in SUPPORTED_INTERPOLATION:
+        _f(out, "ERROR", "zero_curve.interpolation",
+           f"지원하지 않는 보간 방식입니다: {zc.get('interpolation')!r}. 이 엔진은 {SUPPORTED_INTERPOLATION} 만 계산합니다.")
+    ten, rat = zc.get("tenors"), zc.get("zero_rates")
+    if not isinstance(ten, list) or not isinstance(rat, list):
+        _f(out, "ERROR", "zero_curve", "tenors와 zero_rates는 숫자 배열이어야 합니다.")
+        return out
     if not ten or len(ten) != len(rat):
         _f(out, "ERROR", "zero_curve", "만기와 금리 개수가 맞지 않거나 비어 있습니다.")
         return out

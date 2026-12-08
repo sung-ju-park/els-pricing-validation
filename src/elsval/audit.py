@@ -45,6 +45,15 @@ def git_dirty(root: Path) -> bool | None:
         return None
 
 
+def source_sha256() -> str:
+    """가격 계산에 쓰이는 소스 코드(src/elsval/*.py)만의 지문. 보고서·README만 바뀐 커밋에는 영향받지 않습니다."""
+    h = hashlib.sha256()
+    for p in sorted(Path(__file__).resolve().parent.glob("*.py")):
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
 def dependency_versions() -> dict:
     import scipy
     v = {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__}
@@ -92,6 +101,7 @@ def value(ts_raw: dict, mk_raw: dict, settings: dict | None = None, root: Path |
         "run_at": now.isoformat(timespec="seconds"),
         "model_version": MODEL_VERSION,
         "code_commit": git_commit(root or Path.cwd()),
+        "source_sha256": source_sha256(),
         "code_dirty": git_dirty(root or Path.cwd()),
         "versions": dependency_versions(),
         "inputs": {"termsheet": ts_raw, "market": mk_raw,
@@ -124,14 +134,29 @@ def reproduce(path: Path, root: Path | None = None) -> dict:
     """저장된 기록의 입력·설정으로 다시 평가해 숫자가 같은지 확인합니다."""
     old = json.loads(Path(path).read_text(encoding="utf-8"))
     new = value(old["inputs"]["termsheet"], old["inputs"]["market"], old["settings"], root)
-    keys = ["fdm_price", "mc_price", "mc_stderr"]
-    diffs = {k: new["results"][k] - old["results"][k] for k in keys}
+    def flat(d, prefix=""):
+        out = {}
+        for k, v in d.items():
+            if isinstance(v, (list, tuple)):
+                for i, x in enumerate(v):
+                    out[f"{prefix}{k}[{i}]"] = x
+            elif isinstance(v, (int, float)) and not isinstance(v, bool):
+                out[prefix + k] = v
+        return out
+
+    # 실행 시간은 컴퓨터 상태에 따라 달라지므로 비교에서 뺌. 나머지 숫자 결과는 전부 비교.
+    skip = {"fdm_seconds", "mc_seconds"}
+    o, n = flat(old["results"]), flat(new["results"])
+    keys = sorted((set(o) | set(n)) - skip)
+    diffs = {k: (n.get(k, float("nan")) - o.get(k, float("nan"))) for k in keys}
+    labels_same = all(old["results"].get(k) == new["results"].get(k)
+                      for k in old["results"] if isinstance(old["results"][k], str))
     same_inputs = (sha256_of(old["inputs"]["termsheet"]) == old["inputs"]["termsheet_sha256"]
                    and sha256_of(old["inputs"]["market"]) == old["inputs"]["market_sha256"]
                    and sha256_of(old["settings"]) == old.get("settings_sha256", sha256_of(old["settings"])))
-    numbers_match = all(abs(v) < 1e-9 for v in diffs.values())
-    same_code = (old["code_commit"] == new["code_commit"] and old["model_version"] == new["model_version"]
-                 and not old.get("code_dirty") and not new.get("code_dirty"))
+    numbers_match = labels_same and all(abs(v) < 1e-9 for v in diffs.values())   # NaN이면 False
+    same_code = (old.get("source_sha256") is not None and old.get("source_sha256") == new.get("source_sha256")
+                 and old["model_version"] == new["model_version"])
     same_versions = old.get("versions") == new.get("versions")
     if same_inputs and numbers_match and same_code and same_versions:
         verdict = "REPRODUCED"            # 같은 입력·코드·라이브러리로 같은 숫자
@@ -140,7 +165,12 @@ def reproduce(path: Path, root: Path | None = None) -> dict:
     else:
         verdict = "NOT_REPRODUCED"
     return {"verdict": verdict, "reproduced": verdict == "REPRODUCED",
-            "inputs_unchanged": same_inputs, "numbers_match": numbers_match, "diffs": diffs,
+            "inputs_unchanged": same_inputs, "numbers_match": numbers_match,
+            "compared_results": len(keys),
+            "differences": {k: v for k, v in diffs.items() if not abs(v) < 1e-9},
+            "max_abs_diff": max((abs(v) for v in diffs.values()), default=0.0),
             "same_code": same_code, "same_versions": same_versions,
-            "old": {"run_id": old.get("run_id"), "commit": old["code_commit"], "versions": old.get("versions")},
-            "new": {"commit": new["code_commit"], "versions": new.get("versions")}}
+            "old": {"run_id": old.get("run_id"), "commit": old["code_commit"],
+                    "source_sha256": old.get("source_sha256"), "versions": old.get("versions")},
+            "new": {"commit": new["code_commit"], "source_sha256": new.get("source_sha256"),
+                    "versions": new.get("versions")}}
